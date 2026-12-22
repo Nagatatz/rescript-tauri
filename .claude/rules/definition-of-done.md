@@ -87,9 +87,9 @@
 - [ ] ローカル worktree ブランチを削除した（`git branch -d`、remote は `--delete-branch` 済み）
 - [ ] 反映手順を順守した（→ `steering-workflow.md` worktree から main への反映手順）
 - [ ] クリーンアップ完了の検証を実施した:
-  - `git worktree list` で main のみ表示される
-  - `git branch --list 'worktree-*'` の出力が空である
-  - `.claude/worktrees/` が空またはディレクトリが存在しない
+  - `git worktree list` に自分が片付けた worktree が無い（他の作業の分は残っていてよい）
+  - `git branch --list 'worktree-*'` に自分が片付けたブランチが無い
+  - `.claude/worktrees/` に自分が片付けたディレクトリが無い
 
 ## 禁止事項
 
