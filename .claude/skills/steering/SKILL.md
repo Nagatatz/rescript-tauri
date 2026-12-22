@@ -12,7 +12,7 @@ allowed-tools: Read, Write, Edit, Glob, Bash
 スキル起動時に以下の情報を自動取得する:
 
 - **現在のブランチ:** !`git branch --show-current 2>/dev/null`
-- **最新ステアリング:** !`ls -dt .steering/2026* 2>/dev/null | head -1`
+- **最新ステアリング:** !`ls -dt .steering/20* 2>/dev/null | head -1`
 - **変更ファイル:** !`git status --short 2>/dev/null | head -10`
 - **直近コミット:** !`git log --oneline -3 2>/dev/null`
 

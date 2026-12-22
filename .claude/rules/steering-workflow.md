@@ -132,9 +132,9 @@ ls .claude/worktrees/ 2>/dev/null
 
 **復旧手順:**
 1. `git worktree prune` で孤立参照を削除
-2. `.claude/worktrees/` 内の孤立ディレクトリを `rm -rf` で削除
-3. 対応する worktree が無い `worktree-*` ブランチを `git branch -D` で削除
-4. `git worktree list` で main のみ表示されることを確認
+2. `.claude/worktrees/` に残ったもののうち、自分の作業で作ったものだけを消す。登録済みは `git worktree remove <パス>`（`--force` は付けない。未コミットの変更で止まったらユーザーに確かめる）、登録外のディレクトリは中身を確かめてから `rm -r <パス>`（`rm -rf` は使わない）
+3. 自分が作った、対応する worktree の無い `worktree-*` ブランチを `git branch -d` で削除（拒否されたら、未マージのコミットをどうするかユーザーに確かめる）
+4. 自分が作った worktree とブランチが残っていないことを確認（他の作業の worktree とブランチには触らない）
 
 **CWD が壊れている場合（Bash コマンドがすべて失敗する場合）:**
 `worktree-safety` skill の「CWD が既に壊れている場合」を参照（Agent ツール経由でのクリーンアップ手順）。
@@ -227,17 +227,17 @@ git branch -d worktree-<タイトル>
 マージ・クリーンアップ後、以下をすべて確認すること。1つでも残っていればクリーンアップ未完了:
 
 ```bash
-# worktree が main のみであること
+# 自分が片付けた worktree が残っていないこと
 git worktree list
-# → main のみ表示されること
+# → 自分が片付けた worktree が無いこと（他の作業の分は残っていてよい）
 
-# worktree ブランチが残っていないこと
+# 自分が片付けた worktree ブランチが残っていないこと
 git branch --list 'worktree-*'
-# → 出力が空であること
+# → 自分が片付けたブランチが無いこと
 
-# .claude/worktrees/ が空であること
+# 自分が片付けたディレクトリが残っていないこと
 ls .claude/worktrees/ 2>/dev/null
-# → 出力が空またはディレクトリ不在であること
+# → 自分が片付けたディレクトリが無いこと
 ```
 
 #### CWD が壊れた場合の復旧
@@ -264,13 +264,13 @@ pwd
 # → プロジェクトルートであること
 # → worktree パス（.claude/worktrees/...）を指していたら即座に cd で移動する
 
-# 2. 未マージの worktree が残っていないことを確認
+# 2. 自分の作業の未マージの worktree が残っていないことを確認
 git worktree list
-# → main のみ表示されること
+# → 自分が片付けた worktree が無いこと（他の作業の分は残っていてよい）
 
-# 3. worktree ブランチが残っていないことを確認
+# 3. 自分の作業の worktree ブランチが残っていないことを確認
 git branch --list 'worktree-*'
-# → 出力が空であること
+# → 自分が片付けたブランチが無いこと
 ```
 
 #### CWD が worktree 内にある場合

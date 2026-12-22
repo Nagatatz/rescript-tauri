@@ -21,7 +21,7 @@ disable-model-invocation: true
 `.steering/` 内の最新ディレクトリを特定し、以下を Read で読み込む:
 
 ```bash
-ls -dt .steering/2026* | head -1
+ls -dt .steering/20* | head -1
 ```
 
 - `tasklist.md` — 現在の進捗（`[ ]` / `[x]` の状態）
