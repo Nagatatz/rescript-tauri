@@ -19,8 +19,7 @@
       "subdirs": true
     }
   ],
-  "dev-dependencies": ["@rescript/core"],
-  "dependencies": ["@rescript/core"],
+  "dependencies": [],
   "jsx": {
     "version": 4
   }

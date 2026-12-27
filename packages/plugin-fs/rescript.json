@@ -19,8 +19,7 @@
       "subdirs": true
     }
   ],
-  "dev-dependencies": ["@rescript/core"],
-  "dependencies": ["@rescript/core", "@rescript-tauri/core"],
+  "dependencies": ["@rescript-tauri/core"],
   "jsx": {
     "version": 4
   }
