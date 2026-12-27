@@ -74,18 +74,31 @@ module Internal = {
     callback: result<'a, string> => unit,
   ): unit => callback(decoder(raw))
 
-  /** Convert a caught JS exception to a JSON value used as the payload
-      of `RustError`. JS `Error` objects are encoded as `{name, message}`;
-      non-`Error` exceptions fall back to a string marker. */
-  let exnToJson = (exn: exn): JSON.t =>
-    switch exn->JsExn.fromException {
-    | Some(jsExn) =>
+  @val external objectTag: unknown => string = "Object.prototype.toString.call"
+
+  /** Preserve Tauri's JSON rejection payload. Only actual JS errors
+      need special handling because their message is non-enumerable. */
+  let exnToJson = (exn: exn): JSON.t => {
+    let fallback = JSON.Encode.string("(non-Error exception)")
+    switch exn {
+    | JsExn(jsExn) if objectTag(jsExn) == "[object Error]" =>
       Dict.fromArray([
         ("name", JSON.Encode.string(jsExn->JsExn.name->Option.getOr("Error"))),
         ("message", JSON.Encode.string(jsExn->JsExn.message->Option.getOr(""))),
       ])->JSON.Encode.object
-    | None => JSON.Encode.string("(non-Error exception)")
+    | JsExn(value) =>
+      // The bridge may also reject with a non-JSON value, e.g. a cyclic object.
+      try {
+        switch JSON.stringifyAny(value) {
+        | Some(json) => JSON.parseOrThrow(json)
+        | None => fallback
+        }
+      } catch {
+      | _ => fallback
+      }
+    | _ => fallback
     }
+  }
 }
 
 module Command = {
@@ -97,17 +110,29 @@ module Command = {
 
   let make = (~name, ~encodeArgs, ~decodeResult) => {name, encodeArgs, decodeResult}
 
+  // Read the original rejection before ReScript treats JSON containing
+  // an RE_EXN_ID field as a native exception.
+  @send external thenResult: (promise<'a>, 'a => 'b, unknown => 'b) => promise<'b> = "then"
+
   let invoke = async (cmd, args, ~options=?) => {
     let encoded = cmd.encodeArgs(args)
-    try {
-      let raw = await Raw.invoke(cmd.name, ~args=encoded, ~options?)
-      switch cmd.decodeResult(raw) {
-      | Ok(v) => Ok(v)
-      | Error(msg) => Error(DecodeError(msg))
-      }
-    } catch {
-    | exn => Error(RustError(Internal.exnToJson(exn)))
-    }
+    await Raw.invoke(cmd.name, ~args=encoded, ~options?)->thenResult(
+      raw => {
+        try {
+          cmd.decodeResult(raw)->Result.mapError(msg => DecodeError(msg))
+        } catch {
+        | JsExn(error) =>
+          let message = switch Type.Classify.classify(error) {
+          | String(msg) => msg
+          | _ => error->JsExn.message->Option.getOr("Decoder threw an exception")
+          }
+          Error(DecodeError(message))
+        | Failure(msg) => Error(DecodeError(msg))
+        | _ => Error(DecodeError("Decoder threw an exception"))
+        }
+      },
+      reason => Error(RustError(Internal.exnToJson(JsExn(reason)))),
+    )
   }
 
   let invokeExn = async (cmd, args, ~options=?) => {

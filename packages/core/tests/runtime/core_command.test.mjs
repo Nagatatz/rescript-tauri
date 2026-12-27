@@ -53,7 +53,33 @@ describe("Core.Command", () => {
     expect(result._0._0).toBe("expected string")
   })
 
-  it("invoke returns Error(RustError) when the rust side rejects", async () => {
+  it.each([
+    ["string", "permission denied"],
+    ["object", { name: "Denied", message: "missing permission", details: { code: 403 } }],
+    ["object with an exception-like key", { RE_EXN_ID: "rust", code: 401 }],
+    ["array", ["invalid", { field: "name" }]],
+    ["number", 0],
+    ["boolean", false],
+    ["null", null],
+  ])("invoke preserves %s rejections as RustError", async (_, payload) => {
+    Mocks.mockIPC(() => Promise.reject(payload))
+    const greet = Command.make("greet", () => ({}), Ok)
+
+    expect(await Command.invoke(greet, {})).toEqual(Err({ TAG: "RustError", _0: payload }))
+  })
+
+  it("invoke uses a JSON fallback for a cyclic rejection", async () => {
+    const cycle = {}
+    cycle.self = cycle
+    Mocks.mockIPC(() => Promise.reject(cycle))
+    const greet = Command.make("greet", () => ({}), Ok)
+
+    expect(await Command.invoke(greet, {})).toEqual(
+      Err({ TAG: "RustError", _0: "(non-Error exception)" }),
+    )
+  })
+
+  it("invoke keeps the name and message of a rejected JS Error", async () => {
     Mocks.mockIPC(async () => {
       throw new Error("rust fail")
     })
@@ -65,8 +91,22 @@ describe("Core.Command", () => {
     )
 
     const result = await Command.invoke(greet, {})
-    expect(result.TAG).toBe("Error")
-    expect(result._0.TAG).toBe("RustError")
+    expect(result).toEqual(Err({ TAG: "RustError", _0: { name: "Error", message: "rust fail" } }))
+  })
+
+  it("invoke returns DecodeError when the decoder throws after a successful call", async () => {
+    Mocks.mockIPC(async () => 42)
+    const greet = Command.make(
+      "greet",
+      () => ({}),
+      () => {
+        throw new TypeError("expected string")
+      },
+    )
+
+    expect(await Command.invoke(greet, {})).toEqual(
+      Err({ TAG: "DecodeError", _0: "expected string" }),
+    )
   })
 
   it("invokeExn rethrows the rust-side rejection as-is", async () => {

@@ -188,11 +188,12 @@ module Internal: {
 
 /** Errors surfaced by the typed `Command` layer. */
 type invokeError =
-  /** The Rust call succeeded but `decodeResult` could not interpret
-      the returned JSON. The string is the decoder's error message. */
+  /** The Rust call succeeded but `decodeResult` returned an error or
+      threw. The string is the decoder's message when available. */
   | DecodeError(string)
-  /** The Rust handler rejected the promise. The payload is the raw
-      value Tauri rejected with (typically a string or a JSON object).
+  /** The Rust handler rejected the promise. JSON values, including
+      strings and objects, retain their structure. JavaScript `Error`
+      objects are represented by their name and message.
 
       **Security**: this payload mirrors the captured Rust-side error
       and may include internal details (file paths, SQL fragments,
