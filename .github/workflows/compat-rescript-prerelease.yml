@@ -12,15 +12,30 @@ permissions:
   contents: read
 
 jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.tags.outputs.include }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: node --test scripts/rescript-matrix.test.mjs
+      - id: tags
+        run: node scripts/rescript-matrix.mjs >> "$GITHUB_OUTPUT"
+
   compat:
+    needs: discover
+    name: ReScript ${{ matrix.tag }} (${{ matrix.version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # Both dist-tags are checked. If a tag is undefined upstream
-        # (e.g. between releases) the pre-flight step skips the job
-        # cleanly with exit 0.
-        rescript-tag: [next, beta]
+        include: ${{ fromJSON(needs.discover.outputs.include) }}
+    env:
+      VERSION: ${{ matrix.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -28,53 +43,23 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Resolve dist-tag for rescript@${{ matrix.rescript-tag }}
-        id: resolve
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=$(npm view rescript@${{ matrix.rescript-tag }} version 2>/dev/null || echo "")
-          if [ -z "$version" ]; then
-            echo "::warning::dist-tag '${{ matrix.rescript-tag }}' not published; skipping"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "::notice::resolved rescript@${{ matrix.rescript-tag }} -> $version"
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # Since ReScript 13.0.0-alpha, the runtime ships as the
-          # separately-versioned @rescript/runtime package and the compiler
-          # generates `import ... from "@rescript/runtime/lib/es6/..."`.
-          # Override the runtime in lockstep so that vitest can resolve the
-          # 13.x-only modules (e.g. Stdlib_JsExn). For older rescript versions
-          # the dependency is absent and we leave the project's pin in place.
-          runtime=$(npm view "rescript@$version" 'dependencies.@rescript/runtime' 2>/dev/null || echo "")
-          if [ -n "$runtime" ]; then
-            echo "::notice::resolved @rescript/runtime -> $runtime"
-            echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
-          fi
       - run: pnpm install --frozen-lockfile
-        if: steps.resolve.outputs.skip != 'true'
-      - name: Override rescript with prerelease
-        if: steps.resolve.outputs.skip != 'true'
+      - name: Install the selected compiler and its matching runtime
         run: |
           set -euo pipefail
-          pnpm add -w --save-dev rescript@${{ steps.resolve.outputs.version }}
-          for pkg in packages/core examples/hello-world examples/window-management examples/ipc-typed examples/streaming-ipc; do
-            (cd "$pkg" && pnpm add --save-dev rescript@${{ steps.resolve.outputs.version }})
-          done
-      - name: Override @rescript/runtime in lockstep
-        if: steps.resolve.outputs.skip != 'true' && steps.resolve.outputs.runtime != ''
-        run: |
-          set -euo pipefail
-          # Only packages/core declares @rescript/runtime as a devDependency.
-          (cd packages/core && pnpm add --save-dev @rescript/runtime@${{ steps.resolve.outputs.runtime }})
-      - name: Show installed rescript versions
-        if: steps.resolve.outputs.skip != 'true'
-        run: pnpm ls --recursive rescript
-      - name: Build core against rescript@${{ steps.resolve.outputs.version }}
-        if: steps.resolve.outputs.skip != 'true'
-        run: pnpm --filter @rescript-tauri/core build
-      - name: Test core against rescript@${{ steps.resolve.outputs.version }}
-        if: steps.resolve.outputs.skip != 'true'
-        run: pnpm --filter @rescript-tauri/core test
+          npm view "rescript@$VERSION" --json > "$RUNNER_TEMP/compiler.json"
+          runtime=$(node -e '
+            const pkg = require(process.argv[1])
+            if (pkg.version !== process.env.VERSION) throw Error("Unexpected compiler metadata")
+            console.log(pkg.dependencies?.["@rescript/runtime"] ?? "")
+          ' "$RUNNER_TEMP/compiler.json")
+          pnpm add -wD --save-exact "rescript@$VERSION"
+          deps=("rescript@$VERSION")
+          if [[ -n "$runtime" ]]; then
+            deps+=("@rescript/runtime@$runtime")
+          fi
+          (cd packages/core && pnpm add -D --save-exact "${deps[@]}")
+          actual=$(cd packages/core && node -p 'require("./node_modules/rescript/package.json").version')
+          echo "Installed ReScript $actual"
+          test "$actual" = "$VERSION"
+      - run: pnpm --filter @rescript-tauri/core test
